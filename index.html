@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><title>Grad Ball Door</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, Helvetica, Arial, sans-serif; background: #13233f; color: #fff; min-height: 100vh; }
+  .result { min-height: 62vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 28px 18px; }
+  .ok { background: #1e8e4e; } .already { background: #c0392b; } .invalid { background: #7f1d1d; } .error { background: #8a6d1a; }
+  .icon { font-size: 92px; line-height: 1; }
+  .headline { font-size: 30px; font-weight: 800; margin-top: 12px; letter-spacing: 1px; }
+  .name { font-size: 34px; font-weight: 700; margin-top: 14px; }
+  .meta { font-size: 20px; margin-top: 10px; opacity: .95; }
+  .diet { display: inline-block; margin-top: 12px; padding: 6px 14px; border-radius: 999px; background: rgba(255,255,255,.2); font-size: 18px; font-weight: 700; }
+  .small { font-size: 14px; opacity: .85; margin-top: 10px; }
+  .panel { padding: 18px; }
+  .brand { color: #f3d98b; text-align: center; letter-spacing: 3px; font-size: 12px; text-transform: uppercase; padding-top: 18px; }
+  .stats { text-align: center; font-size: 22px; margin: 10px 0 16px; }
+  input { width: 100%; font-size: 20px; padding: 14px; border-radius: 10px; border: 0; }
+  .row { display: flex; align-items: center; justify-content: space-between; background: #1d3359; border-radius: 10px; padding: 12px 14px; margin-top: 10px; }
+  .row b { font-size: 18px; } .row span { font-size: 13px; opacity: .8; }
+  button { font-size: 16px; font-weight: 700; padding: 12px 16px; border: 0; border-radius: 9px; background: #c9a24b; color: #13233f; }
+  .in { color: #7ee2a8; font-weight: 700; }
+  .scanbox { position: relative; margin: 14px 0 4px; border-radius: 14px; overflow: hidden; background: #000; display: none; }
+  .scanbox video { display: block; width: 100%; max-height: 52vh; object-fit: cover; }
+  .scanbox .frame { position: absolute; inset: 18%; border: 3px solid rgba(243,217,139,.9); border-radius: 16px; pointer-events: none; }
+  .scanstate { text-align: center; font-size: 14px; opacity: .85; padding: 8px; }
+  .big { width: 100%; font-size: 20px; padding: 16px; margin-top: 4px; }
+  .photo { display: block; text-align: center; font-weight: 700; border-radius: 9px; background: #c9a24b; color: #13233f; margin-top: 10px; cursor: pointer; }
+  .overlay { position: fixed; inset: 0; z-index: 9; display: none; }
+  .overlay.show { display: flex; }
+  .gate { padding: 40px 22px; text-align: center; }
+  .gate h1 { font-size: 26px; margin: 10px 0 6px; } .gate p { opacity: .8; margin: 0 0 18px; }
+  .gate input { margin-top: 10px; text-align: center; }
+  .err { color: #ffb4a8; min-height: 22px; margin-top: 10px; }
+  .tip { text-align: center; font-size: 14px; opacity: .75; margin-top: 18px; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <div class="gate" id="gate">
+    <div class="brand">The Summer We Become Doctors · Door</div>
+    <h1>Door scanner</h1>
+    <p>Enter the door PIN to start.</p>
+    <input id="link" type="url" autocomplete="off" placeholder="Scanner link (ends in /exec)" style="display:none">
+    <input id="pin" type="password" inputmode="numeric" autocomplete="off" placeholder="Door PIN">
+    <input id="who" type="text" autocomplete="off" placeholder="Your name (e.g. Lexi)">
+    <button class="big" id="unlock" style="margin-top:14px">Unlock</button>
+    <div class="err" id="gateErr"></div>
+  </div>
+  <div id="result"></div>
+  <div class="panel" id="panel" style="display:none">
+    <div class="brand">The Summer We Become Doctors · Door</div>
+    <div class="stats" id="stats">&nbsp;</div>
+    <button class="big" id="scanBtn">📷 Start scanning</button>
+    <div class="scanbox" id="scanbox"><video id="video" playsinline muted></video><div class="frame"></div></div>
+    <div class="scanstate" id="scanstate"></div>
+    <label class="big photo" id="photoBtn" style="display:none">📸 Take a photo of the QR code
+      <input id="photo" type="file" accept="image/*" capture="environment" style="display:none">
+    </label>
+    <input id="q" type="search" placeholder="Search name or ticket code…" autocomplete="off">
+    <div id="list"></div>
+    <div class="tip">Tap <b>Start scanning</b> and hold each guest's QR code inside the box. Results show for 3 seconds, then it is ready for the next guest.<br>If the camera won't start, allow camera access for this page in your browser settings. You can also check people in by name below.</div>
+  </div>
+  <div class="overlay result" id="overlay"></div>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+
+<script>
+  var EXEC = '__EXEC__';
+  var PENDING = '';
+  function api(params, ok, fail) {
+    var q = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k] == null ? '' : params[k]); }).join('&');
+    fetch(getExec() + '?' + q, { redirect: 'follow' }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d && d.error) fail({ message: d.error }); else ok(d);
+    }).catch(function (e) { fail({ message: 'No connection. Check mobile data and try again.' }); });
+  }
+  var PIN = '', WHO = '';
+  function store(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+  function load(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function lock(msg) {
+    PIN = ''; store('gbPin', null);
+    document.getElementById('panel').style.display = 'none'; document.getElementById('result').innerHTML = '';
+    document.getElementById('gate').style.display = 'block'; document.getElementById('gateErr').textContent = msg || '';
+  }
+  function unlocked() {
+    document.getElementById('gate').style.display = 'none'; document.getElementById('panel').style.display = 'block';
+    search();
+    if (PENDING) { var c = PENDING; PENDING = ''; handle(c); }
+  }
+  function getExec() { return /^https:\/\/script\.google\.com\/.+\/exec$/.test(EXEC) ? EXEC : load('gbExec'); }
+  function tryUnlock(pin, who, silent) {
+    var li = document.getElementById('link');
+    if (li.style.display !== 'none' && li.value.trim()) store('gbExec', li.value.trim());
+    if (!getExec()) { li.style.display = 'block'; lock('Paste the scanner link first.'); return; }
+    document.getElementById('gateErr').textContent = silent ? '' : 'Checking…';
+    api({ api: 'verify', pin: pin }, function () { PIN = pin; WHO = who || 'Door'; store('gbPin', pin); store('gbWho', WHO); unlocked(); },
+      function (e) { lock(/WRONG_PIN/.test(e.message) ? 'Wrong PIN' : e.message); });
+  }
+  function serverFail(e) {
+    if (/WRONG_PIN/.test(e.message)) return lock('PIN changed. Enter the new PIN.');
+    flash({ status: 'error', message: e.message });
+  }
+  document.getElementById('unlock').addEventListener('click', function () {
+    tryUnlock(document.getElementById('pin').value.trim(), document.getElementById('who').value.trim());
+  });
+  document.getElementById('pin').addEventListener('keydown', function (e) { if (e.key === 'Enter') document.getElementById('unlock').click(); });
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+
+  function showResult(r, target) {
+    var box = target || document.getElementById('result');
+    if (!r) { box.innerHTML = ''; box.className = ''; return; }
+    var html = '';
+    if (r.status === 'ok') {
+      html = '<div class="icon">✅</div><div class="headline">WELCOME</div><div class="name">' + esc(r.name) + '</div>' +
+             (r.table ? '<div class="meta">Table ' + esc(r.table) + '</div>' : '') + (r.diet ? '<div class="diet">' + esc(r.diet) + '</div>' : '') + '<div class="small">Checked in at ' + esc(r.time) + '</div>';
+      if (navigator.vibrate) navigator.vibrate(120);
+    } else if (r.status === 'already') {
+      html = '<div class="icon">⛔</div><div class="headline">ALREADY SCANNED</div><div class="name">' + esc(r.name) + '</div>' +
+             '<div class="meta">First scanned at ' + esc(r.time) + '</div>' + (r.by ? '<div class="small">by ' + esc(r.by) + '</div>' : '') +
+             '<div class="small">Check their ID. Someone may have shared this ticket.</div>';
+      if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
+    } else if (r.status === 'invalid') {
+      html = '<div class="icon">❌</div><div class="headline">NOT A VALID TICKET</div><div class="meta">' + esc(r.code) + '</div><div class="small">Search their name below instead.</div>';
+      if (navigator.vibrate) navigator.vibrate([400, 100, 400]);
+    } else {
+      html = '<div class="icon">⚠️</div><div class="headline">PROBLEM</div><div class="meta">' + esc(r.message) + '</div>';
+    }
+    box.innerHTML = html;
+    if (!target) { box.className = 'result ' + r.status; window.scrollTo(0, 0); }
+  }
+
+  // ---------- in-page camera scanner ----------
+  var scanning = false, busy = false, lastCode = '', lastTime = 0, stream = null, detector = null;
+  var video = document.getElementById('video'), canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+  function setState(t) { document.getElementById('scanstate').textContent = t; }
+  function codeFrom(text) {
+    var m = /[?&]code=([A-Za-z0-9-]+)/.exec(text || '');
+    if (m) return m[1].toUpperCase();
+    var t = String(text || '').trim().toUpperCase();
+    return /^[A-Z]{2,8}-[A-Z0-9]{4,10}$/.test(t) ? t : '';
+  }
+  function flash(r) {
+    var o = document.getElementById('overlay');
+    showResult(r, o);
+    o.className = 'overlay show result ' + r.status;
+    setTimeout(function () { o.className = 'overlay'; busy = false; }, r.status === 'ok' ? 2200 : 3500);
+  }
+  function handle(code) {
+    var now = Date.now();
+    if (busy || (code === lastCode && now - lastTime < 6000)) return;
+    busy = true; lastCode = code; lastTime = now;
+    setState('Checking ' + code + '…');
+    api({ api: 'checkin', code: code, pin: PIN, who: WHO }, function (r) { setState('Ready for the next guest'); flash(r); search(); },
+      function (e) { busy = false; serverFail(e); });
+  }
+  function tick() {
+    if (!scanning) return;
+    if (!busy && video.readyState >= 2) {
+      if (detector) {
+        detector.detect(video).then(function (codes) { if (codes.length) { var c = codeFrom(codes[0].rawValue); if (c) handle(c); } }).catch(function () {});
+      } else if (window.jsQR) {
+        var w = 480, h = Math.round(video.videoHeight * 480 / video.videoWidth) || 360;
+        canvas.width = w; canvas.height = h; ctx.drawImage(video, 0, 0, w, h);
+        var img = ctx.getImageData(0, 0, w, h), res = jsQR(img.data, w, h, { inversionAttempts: 'dontInvert' });
+        if (res) { var c = codeFrom(res.data); if (c) handle(c); }
+      }
+    }
+    setTimeout(tick, 180);
+  }
+  document.getElementById('scanBtn').addEventListener('click', function () {
+    var btn = this;
+    if (scanning) {
+      scanning = false; if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+      document.getElementById('scanbox').style.display = 'none'; btn.textContent = '📷 Start scanning'; setState(''); return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { setState('This browser can\'t use the camera here. Use your phone\'s camera app instead.'); return; }
+    setState('Starting camera…');
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }).then(function (s) {
+      stream = s; video.srcObject = s; video.play();
+      try { if ('BarcodeDetector' in window) detector = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { detector = null; }
+      scanning = true; document.getElementById('scanbox').style.display = 'block'; btn.textContent = 'Stop scanning';
+      setState('Ready: hold a QR code inside the box'); tick();
+    }).catch(function (e) {
+      setState('Live camera is blocked here (' + e.name + '), so use the photo button instead: it opens your camera, you snap the QR code, and the result shows straight away.');
+      document.getElementById('photoBtn').style.display = 'block';
+      btn.style.display = 'none';
+    });
+  });
+
+  // ---------- photo fallback (works even when live camera is blocked) ----------
+  document.getElementById('photo').addEventListener('change', function () {
+    var f = this.files && this.files[0]; this.value = '';
+    if (!f) return;
+    setState('Reading QR code…');
+    var img = new Image(), url = URL.createObjectURL(f);
+    img.onload = function () {
+      var found = '';
+      [1000, 1600, 700].some(function (max) {
+        var s = Math.min(1, max / Math.max(img.width, img.height)), w = Math.round(img.width * s), h = Math.round(img.height * s);
+        canvas.width = w; canvas.height = h; ctx.drawImage(img, 0, 0, w, h);
+        var res = window.jsQR ? jsQR(ctx.getImageData(0, 0, w, h).data, w, h) : null;
+        found = res ? codeFrom(res.data) : '';
+        return !!found;
+      });
+      URL.revokeObjectURL(url);
+      if (found) { lastCode = ''; handle(found); }
+      else { setState('No QR code found in that photo. Try again, closer and in focus.'); }
+    };
+    img.src = url;
+  });
+
+  function render(data) {
+    document.getElementById('stats').textContent = data.stats.inside + ' / ' + data.stats.total + ' inside';
+    var list = document.getElementById('list');
+    list.innerHTML = data.results.map(function (g) {
+      return '<div class="row"><div><b>' + esc(g.name) + '</b><br><span>' + esc(g.code) + (g.table ? ' · Table ' + esc(g.table) : '') + (g.diet ? ' · ' + esc(g.diet) : '') + '</span></div>' +
+        (g.inside ? '<div class="in">Inside ✓</div>' : '<button data-code="' + esc(g.code) + '">Check in</button>') + '</div>';
+    }).join('');
+  }
+
+  function search() {
+    api({ api: 'search', q: document.getElementById('q').value, pin: PIN }, render, serverFail);
+  }
+
+  var timer;
+  document.getElementById('q').addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(search, 300); });
+  document.getElementById('list').addEventListener('click', function (ev) {
+    var code = ev.target.getAttribute && ev.target.getAttribute('data-code');
+    if (!code) return;
+    ev.target.disabled = true; ev.target.textContent = '…';
+    api({ api: 'checkin', code: code, pin: PIN, who: WHO }, function (r) { flash(r); search(); }, serverFail);
+  });
+
+  (function () {
+    if (!getExec()) document.getElementById('link').style.display = 'block';
+    var saved = load('gbPin'), who = load('gbWho');
+    document.getElementById('who').value = who;
+    if (saved) tryUnlock(saved, who, true);
+  })();
+</script>
+</body>
+</html>
