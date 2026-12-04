@@ -65,7 +65,7 @@
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 
 <script>
-  var EXEC = '__EXEC__';
+  var EXEC = 'https://script.google.com/macros/s/AKfycbwVGS7KRi0d5fZkFkmM7Ju87m_1DtbLwTwDS0ZJdADm8BMrAXAXBsGe6rqWxtHQJWYH/exec';
   var PENDING = '';
   function api(params, ok, fail) {
     var q = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k] == null ? '' : params[k]); }).join('&');
